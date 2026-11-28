@@ -2,7 +2,7 @@
 
 Personal native apps for the hosted tldraw editor on macOS, iPhone, iPad, and Android.
 
-Choose **Draw** to show Pen, Monoline, Highlighter, Pencil, and Fountain. Drag **Width** to set the nominal stroke width from 0.01 to 12 canvas pixels. Each preset remembers its width and ink color on the device. The highlighter uses tldraw's native renderer, which adds a 1 px floor. Use **Hand** to pan across the canvas.
+Choose **Draw** to start drawing. Tap the selected tool again, or use the small chevron above it, to open **Pens**. Choose a pen and drag **Width** to adjust it from 0.01 to 12 canvas pixels. Close the panel with **×**, Escape, or by drawing your next stroke. Each pen remembers its width and ink color. The hosted palette controls color and opacity.
 
 ## Build
 

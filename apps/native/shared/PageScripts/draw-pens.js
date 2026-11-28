@@ -18,6 +18,10 @@
   const state = Object.fromEntries(PRESETS.map(p => [p.id, { width: p.width, color: p.color || null }]));
   let active = 'pen', editor, disposeHandler, root, shadow, timer, lastTool, disposed = false;
   let suppressed = new Map(), lastColor, generation = 0, rendered = '';
+  // Closed is the default: the only persistent chrome is a small tab on the native tool.
+  let open = false, press = null, lastPress = 0, returnFocus = null;
+  const TOOL_BUTTON = /^tools\.(?:more\.)?(draw|highlight)$/;
+  const NAV_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', ' ', 'Enter', 'Tab']);
   const LOG_RANGE = Math.log(12 / .01);
   function toSlider(width) { return Math.log(width / .01) / LOG_RANGE; }
   function fromSlider(position) { return Number((.01 * Math.exp(position * LOG_RANGE)).toPrecision(3)); }
@@ -99,8 +103,11 @@
       return { ...shape, opacity: shape.opacity * p.opacity, props };
     } catch (_) { return shape; }
   }
+  function drawable() {
+    return !!editor && !readonly() && ['draw', 'highlight'].includes(editor.getCurrentToolId());
+  }
   function choose(id) {
-    if (!editor || readonly() || !['draw', 'highlight'].includes(editor.getCurrentToolId())) return;
+    if (!drawable()) return;
     rememberColor(); active = id;
     editor.setCurrentTool(id === 'highlighter' ? 'highlight' : 'draw');
     lastTool = editor.getCurrentToolId();
@@ -110,51 +117,176 @@
     }
     lastColor = color(); render();
   }
+  function formatWidth(width) { return width + ' px'; }
+  function setWidth(position) {
+    if (!drawable()) return;
+    const value = fromSlider(Math.max(0, Math.min(1, position)));
+    if (Number.isFinite(value) && value >= .01 && value <= 12) { state[active].width = value; save(); render(); }
+  }
+  function setOpen(next, keyboard) {
+    if (!root) return;
+    next = !!next && drawable();
+    if (open === next) return;
+    const focusInside = !!shadow.activeElement;
+    open = next; rendered = ''; render();
+    if (open) {
+      if (keyboard) shadow.querySelector('[role=radio][aria-checked=true]')?.focus();
+      return;
+    }
+    // Hand focus back so host shortcuts keep working: the opener for keyboard
+    // users, otherwise the editor itself. Pointer closes on the canvas need nothing.
+    if (!focusInside) return;
+    const target = returnFocus;
+    returnFocus = null;
+    shadow.activeElement?.blur();
+    // The host may have re-rendered its toolbar, so find the current tool's button again.
+    const tool = target === 'tool' && document.querySelector(`[data-testid="tools.${editor.getCurrentToolId()}"]`);
+    if (keyboard && target === 'trigger') shadow.querySelector('.trigger').focus();
+    else if (keyboard && tool && tool.getClientRects().length) tool.focus();
+    else try { editor.focus?.(); } catch (_) {}
+  }
+  function toolButton(target) {
+    const node = target instanceof Element ? target.closest('[data-testid^="tools."]') : null;
+    const match = node && TOOL_BUTTON.exec(node.getAttribute('data-testid'));
+    return match ? { node, tool: match[1] } : null;
+  }
+  function insideRoot(event) { return !!root && event.composedPath().includes(root); }
+  // Window capture runs before the host's React handlers, so the tool read here is
+  // the tool from before this gesture. Nothing is prevented: the host still sees it.
+  function onPointerDown(event) {
+    if (!editor) return;
+    const hit = toolButton(event.target);
+    press = hit ? { node: hit.node, tool: editor.getCurrentToolId(), id: event.pointerId, x: event.clientX, y: event.clientY } : null;
+    if (hit) lastPress = Date.now();
+    if (open && !insideRoot(event) && event.target instanceof Element && event.target.closest('.tl-canvas')) setOpen(false, false);
+  }
+  function onPointerUp(event) {
+    const start = press; press = null;
+    if (!start || !editor || event.pointerId !== start.id) return;
+    const hit = toolButton(event.target);
+    if (!hit || hit.node !== start.node || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) return;
+    // Re-tapping the already selected Draw/Highlight tool toggles the pens.
+    if (hit.tool === start.tool && drawable()) { returnFocus = null; setOpen(!open, false); }
+  }
+  function onClick(event) {
+    // Keyboard and assistive activation arrive as a click without a pointer press.
+    // A pointer click right after a press was already handled on pointerup.
+    if (!editor || event.detail !== 0 && Date.now() - lastPress < 1000) return;
+    const hit = toolButton(event.target);
+    if (!hit || hit.tool !== editor.getCurrentToolId() || !drawable()) return;
+    if (!open) returnFocus = 'tool';
+    setOpen(!open, true);
+  }
+  function onKeyDown(event) {
+    if (!open || event.key !== 'Escape') return;
+    const inside = insideRoot(event);
+    if (!inside && event.target instanceof Element && event.target.closest('input, textarea, [contenteditable="true"]')) return;
+    setOpen(false, true);
+    if (inside) { event.preventDefault(); event.stopPropagation(); }
+  }
+  function onResize() { rendered = ''; render(); }
+  function sampleFor(p) {
+    const type = p.id === 'highlighter' ? 'highlight' : 'draw';
+    const props = editor.getShapeUtil(type).getDefaultProps();
+    return display({ id: 'shape:native-brush-swatch', type, props: { ...props, color: state[p.id].color || props.color } }).strokeColor || 'currentColor';
+  }
   function mount() {
     root = document.createElement('div'); root.id = 'tldraw-native-pens';
     root.style.cssText = 'position:fixed;inset:0;z-index:300;pointer-events:none';
     shadow = root.attachShadow({ mode: 'open' });
     shadow.innerHTML = `<style>
-      :host{--surface:#fff;--ink:#202125;--muted:#62656b;--edge:#dadbdd;--active:#e8f1ff;--focus:#2868c6;color:var(--ink);font:13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-      :host([data-theme="dark"]){--surface:#303136;--ink:#f3f3f4;--muted:#bec1c8;--edge:#4d4f56;--active:#334b68;--focus:#99c4ff}
+      :host{--surface:#fff;--ink:#1d1d1f;--muted:#6b6e75;--edge:#dcdde0;--focus:#2f6fd6;--row:36px;color:var(--ink);font:13px/1.25 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
+      :host([data-theme="dark"]){--surface:#2c2d31;--ink:#f2f2f3;--muted:#a9acb3;--edge:#45474d;--focus:#8ab8ff}
+      @media(pointer:coarse){:host{--row:44px}}
       *{box-sizing:border-box}
-      .tray{position:absolute;pointer-events:auto;left:50%;bottom:118px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:5px 12px 5px 5px;max-width:calc(100vw - 16px);background:var(--surface);border:1px solid var(--edge);border-radius:11px;box-shadow:0 2px 7px #0002}
-      .rack{display:flex;gap:1px}
-      button{position:relative;appearance:none;font:inherit;font-size:12px;color:inherit;background:transparent;border:0;border-radius:7px;min-width:59px;height:55px;padding:3px 6px;display:grid;justify-items:center;align-content:center;gap:2px;cursor:pointer}
-      button svg{width:37px;height:22px;color:var(--swatch,currentColor)}
-      button[aria-pressed=true]{background:var(--active);box-shadow:inset 0 -2px var(--focus);font-weight:600}
-      @media(hover:hover){button:not([aria-pressed=true]):hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}}
-      button:active{transform:translateY(1px)}
-      button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
-      .width{width:184px;border-left:1px solid var(--edge);padding:0 0 0 13px}
-      .heading{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
-      output{margin-left:auto;color:var(--ink);font-variant-numeric:tabular-nums}
-      .preview{width:35px;height:15px}
-      input{width:100%;display:block;height:44px;padding:0;margin:0;accent-color:var(--focus);cursor:pointer}
-      @media(max-width:560px){
-        .tray{width:min(344px,calc(100vw - 16px));flex-direction:column;gap:0;padding:4px}
-        .rack{width:100%}button{flex:1;min-width:0;font-size:11px;height:44px}
-        .width{display:flex;align-items:center;gap:8px;width:100%;height:45px;border-left:0;border-top:1px solid var(--edge);padding:0 7px}
-        .heading{flex:1;white-space:nowrap}.preview{display:none}input{width:52%}
-      }
-    </style><div class="tray"><div class="rack" role="group" aria-label="Pens"></div>
-      <div class="width"><div class="heading"><label for="native-pen-width">Width</label>
-        <svg class="preview" aria-hidden="true" viewBox="0 0 35 15"><path d="M2 10 Q10 2 17 8 T33 6" fill="none" stroke-linecap="round"/></svg>
-        <output for="native-pen-width"></output></div>
-        <input id="native-pen-width" type="range" min="0" max="1" step="0.0001" aria-label="Stroke width"></div></div>`;
-    const rack = shadow.querySelector('.rack');
-    for (const p of PRESETS) {
-      const button = document.createElement('button'); button.type = 'button'; button.dataset.pen = p.id;
-      button.setAttribute('aria-label', p.name); button.title = p.id === 'pencil' ? 'Native draw with softer opacity' : p.id === 'fountain' ? 'Native pressure pen; stylus pressure recommended' : p.name;
-      button.innerHTML = p.icon + '<span>' + p.name + '</span>';
-      button.addEventListener('click', () => choose(p.id)); rack.appendChild(button);
-    }
-    shadow.querySelector('input').addEventListener('input', event => {
-      if (readonly()) return;
-      const value = fromSlider(Number(event.target.value));
-      if (Number.isFinite(value) && value >= .01 && value <= 12) { state[active].width = value; save(); render(); }
+      button{appearance:none;font:inherit;color:inherit;background:transparent;border:0;margin:0;padding:0;cursor:pointer}
+      :focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+      .trigger{position:absolute;pointer-events:auto;width:44px;height:24px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:2px}
+      .tab{width:30px;height:13px;display:grid;place-items:center;border-radius:7px;background:var(--surface);border:1px solid var(--edge);color:var(--muted);box-shadow:0 1px 2px #0000001a}
+      .tab svg{width:10px;height:6px;transition:transform .12s ease-out}
+      .trigger[aria-expanded=true] .tab{color:var(--ink)}
+      .trigger[aria-expanded=true] .tab svg{transform:rotate(180deg)}
+      @media(hover:hover){.trigger:hover .tab{color:var(--ink)}}
+      .trigger:focus-visible{outline:0}.trigger:focus-visible .tab{outline:2px solid var(--focus);outline-offset:1px}
+      .panel{position:absolute;pointer-events:auto;width:min(248px,calc(100vw - 16px));display:flex;flex-direction:column;padding:4px;overflow:auto;overscroll-behavior:contain;background:var(--surface);border:1px solid var(--edge);border-radius:12px;box-shadow:0 4px 16px #00000024,0 1px 3px #0000001a}
+      .panel[hidden]{display:none}
+      .head{display:flex;align-items:center;justify-content:space-between;height:32px;padding:0 0 0 8px;color:var(--muted);font-size:12px;font-weight:500}
+      .close{width:32px;height:32px;display:grid;place-items:center;border-radius:8px;color:var(--muted)}
+      @media(pointer:coarse){.close{width:44px;height:44px;margin:-6px -4px -6px 0}}
+      .close svg{width:12px;height:12px}
+      .list{display:flex;flex-direction:column}
+      .pen{display:grid;grid-template-columns:40px 1fr auto 16px;align-items:center;gap:8px;height:var(--row);padding:0 8px 0 4px;border-radius:8px;text-align:left}
+      .sample{display:grid;place-items:center;color:var(--swatch,currentColor)}
+      .sample svg{width:34px;height:20px}
+      .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .size{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+      .check{width:12px;height:12px;color:var(--focus);visibility:hidden}
+      .pen[aria-checked=true]{background:color-mix(in srgb,var(--ink) 7%,transparent);font-weight:500}
+      .pen[aria-checked=true] .check{visibility:visible}
+      @media(hover:hover){.pen[aria-checked=false]:hover,.close:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}}
+      .width{display:grid;grid-template-columns:auto 1fr 52px;align-items:center;gap:10px;height:var(--row);margin-top:4px;padding:0 8px;border-top:1px solid var(--edge)}
+      .width label{color:var(--muted);font-size:12px}
+      output{text-align:right;font-variant-numeric:tabular-nums;font-size:12px}
+      input{width:100%;min-width:0;height:var(--row);margin:0;padding:0;accent-color:var(--focus);cursor:pointer;background:transparent}
+      input:focus-visible{outline-offset:-8px;border-radius:12px}
+      @media(prefers-reduced-motion:reduce){.tab svg{transition:none}}
+    </style>
+    <button class="trigger" type="button" aria-expanded="false" aria-controls="pens" aria-label="Pens and width" title="Pens and width (or tap the selected tool again)"><span class="tab"><svg aria-hidden="true" viewBox="0 0 10 6"><path d="M1 5 5 1 9 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+    <div class="panel" id="pens" role="dialog" aria-labelledby="pens-title" hidden>
+      <div class="head"><span id="pens-title">Pens</span><button class="close" type="button" aria-label="Close pens"><svg aria-hidden="true" viewBox="0 0 12 12"><path d="M2 2 10 10M10 2 2 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
+      <div class="list" role="radiogroup" aria-labelledby="pens-title"></div>
+      <div class="width"><label for="native-pen-width">Width</label>
+        <input id="native-pen-width" type="range" min="0" max="1" step="0.0001">
+        <output for="native-pen-width" aria-hidden="true"></output></div>
+    </div>`;
+    const list = shadow.querySelector('.list');
+    PRESETS.forEach((p, index) => {
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'pen';
+      button.dataset.pen = p.id; button.setAttribute('role', 'radio');
+      if (p.id === 'pencil') button.title = 'Native draw with softer opacity';
+      if (p.id === 'fountain') button.title = 'Native pressure pen; stylus pressure recommended';
+      button.innerHTML = `<span class="sample" style="opacity:${p.opacity}">${p.icon}</span><span class="name">${p.name}</span><span class="size"></span>` +
+        '<svg class="check" aria-hidden="true" viewBox="0 0 12 12"><path d="M2 6.5 5 9.5 10 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      button.addEventListener('click', () => choose(p.id));
+      button.addEventListener('keydown', event => {
+        const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+        let next = step ? (index + step + PRESETS.length) % PRESETS.length : event.key === 'Home' ? 0 : event.key === 'End' ? PRESETS.length - 1 : -1;
+        if (next < 0) return;
+        event.preventDefault(); choose(PRESETS[next].id); list.children[next].focus();
+      });
+      list.appendChild(button);
     });
+    const trigger = shadow.querySelector('.trigger');
+    trigger.addEventListener('click', event => {
+      if (!open) returnFocus = event.detail === 0 ? 'trigger' : null;
+      setOpen(!open, event.detail === 0);
+    });
+    shadow.querySelector('.close').addEventListener('click', event => {
+      if (event.detail === 0 && !returnFocus) returnFocus = 'trigger';
+      setOpen(false, event.detail === 0);
+    });
+    const input = shadow.querySelector('input');
+    input.addEventListener('input', () => setWidth(Number(input.value)));
+    input.addEventListener('keydown', event => {
+      // The drag resolution is fine; keys move in perceptible log steps instead.
+      const big = event.shiftKey ? 5 : 1;
+      const delta = { ArrowRight: .01 * big, ArrowUp: .01 * big, ArrowLeft: -.01 * big, ArrowDown: -.01 * big, PageUp: .1, PageDown: -.1 }[event.key];
+      const target = delta !== undefined ? toSlider(state[active].width) + delta : event.key === 'Home' ? 0 : event.key === 'End' ? 1 : null;
+      if (target === null) return;
+      event.preventDefault(); setWidth(target);
+    });
+    // Navigation keys inside the pens belong to the pens, not to canvas shortcuts.
+    // Other keys (tool letters, undo) still reach the host.
+    for (const type of ['keydown', 'keyup']) {
+      root.addEventListener(type, event => { if (NAV_KEYS.has(event.key)) event.stopPropagation(); });
+    }
     document.body.appendChild(root);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointerup', onPointerUp, true);
+    window.addEventListener('pointercancel', onPointerUp, true);
+    window.addEventListener('click', onClick, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('resize', onResize);
   }
   function restoreSizes() {
     for (const [node, value] of suppressed) {
@@ -164,12 +296,24 @@
     }
     suppressed.clear();
   }
+  function visibleRect(selector) {
+    for (const node of document.querySelectorAll(selector)) {
+      const rect = node.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) return rect;
+    }
+    return null;
+  }
   function render() {
     if (!root) return;
-    const tool = editor.getCurrentToolId();
-    const visible = !readonly() && ['draw', 'highlight'].includes(tool);
+    const visible = drawable();
     root.hidden = !visible;
-    if (!visible) { restoreSizes(); rendered = ''; return; }
+    if (!visible) {
+      restoreSizes(); rendered = '';
+      if (open) setOpen(false, false);
+      shadow.querySelector('.panel').hidden = true;
+      shadow.querySelector('.trigger').setAttribute('aria-expanded', 'false');
+      return;
+    }
     // Each preset owns its width, dash and fill. Preserve the
     // host palette and the rest of its toolbar; selected shapes are never styled.
     for (const node of document.querySelectorAll('[data-testid="style.size"], [data-testid="style.fill"], [data-testid="style.dash"]')) {
@@ -178,51 +322,64 @@
         node.setAttribute('hidden', ''); node.style.setProperty('display', 'none', 'important');
       }
     }
-    const width = state[active].width;
-    root.dataset.theme = editor.getColorMode();
-    const type = active === 'highlighter' ? 'highlight' : 'draw';
-    const util = editor.getShapeUtil(type);
-    const preview = display({ id: 'shape:native-brush-preview', type, props: { ...util.getDefaultProps(), color: color() || 'black' } });
-    const toolbar = document.querySelector('.tlui-main-toolbar__tools');
-    const tools = toolbar?.getBoundingClientRect();
-    const actions = document.querySelector('.tlui-main-toolbar__extras__controls')?.getBoundingClientRect();
-    const top = Math.min(tools?.top ?? innerHeight - 68, actions?.height ? actions.top : Infinity);
-    const tray = shadow.querySelector('.tray');
-    const half = tray.offsetWidth / 2;
-    const center = tools ? tools.left + tools.width / 2 : innerWidth / 2;
-    const left = Math.max(half + 8, Math.min(center, innerWidth - half - 8));
-    const signature = [active, width, root.dataset.theme, preview.strokeColor, innerWidth, innerHeight, left, top].join('|');
+    const tool = editor.getCurrentToolId();
+    // Anchor to the visible native tool; fall back to the toolbar, then the bottom edge.
+    const tools = visibleRect('.tlui-main-toolbar__tools');
+    const anchor = visibleRect(`[data-testid="tools.${tool}"]`) || tools;
+    const x = anchor ? anchor.left + anchor.width / 2 : innerWidth / 2;
+    let top = Math.min(anchor ? anchor.top : innerHeight - 60, tools ? tools.top : Infinity);
+    const actions = visibleRect('.tlui-main-toolbar__extras__controls');
+    if (actions && actions.left <= x && actions.right >= x) top = Math.min(top, actions.top);
+    const triggerTop = Math.max(8, top - 25);
+    const panel = shadow.querySelector('.panel');
+    const theme = editor.getColorMode();
+    const signature = [open, active, JSON.stringify(state), theme, color(), innerWidth, innerHeight, Math.round(x), Math.round(triggerTop)].join('|');
     if (rendered === signature) return;
     rendered = signature;
+    root.dataset.theme = theme;
     const container = editor.getContainer?.();
     if (container) {
-      const theme = getComputedStyle(container);
+      const computed = getComputedStyle(container);
       for (const [local, host] of [['surface', 'panel'], ['ink', 'text-1'], ['muted', 'text-2'], ['edge', 'divider'], ['focus', 'selected']]) {
-        root.style.setProperty('--' + local, theme.getPropertyValue('--tl-color-' + host).trim());
+        const value = computed.getPropertyValue('--tl-color-' + host).trim();
+        if (value) root.style.setProperty('--' + local, value); else root.style.removeProperty('--' + local);
       }
     }
-    tray.style.left = left + 'px';
-    tray.style.bottom = Math.max(8, innerHeight - top + 8) + 'px';
+    const trigger = shadow.querySelector('.trigger');
+    trigger.style.left = Math.max(8, Math.min(x - 22, innerWidth - 52)) + 'px';
+    trigger.style.top = triggerTop + 'px';
+    trigger.setAttribute('aria-expanded', String(open));
+    panel.hidden = !open;
+    if (!open) return;
+    const half = panel.offsetWidth / 2;
+    panel.style.left = Math.max(8, Math.min(x - half, innerWidth - 2 * half - 8)) + 'px';
+    panel.style.bottom = (innerHeight - triggerTop + 2) + 'px';
+    panel.style.maxHeight = Math.max(120, triggerTop - 10) + 'px';
+    const width = state[active].width;
     const input = shadow.querySelector('input');
     input.value = String(toSlider(width));
     input.setAttribute('aria-valuetext', width + ' canvas pixels');
-    shadow.querySelector('.preview path').setAttribute('stroke', preview.strokeColor || 'currentColor');
-    shadow.querySelector('output').textContent = width + ' px';
-    shadow.querySelector('.preview path').setAttribute('stroke-width', String(width));
-    shadow.querySelector('.preview path').setAttribute('opacity', String(preset().opacity));
-    for (const button of shadow.querySelectorAll('button')) {
-      const id = button.dataset.pen;
-      const selected = id === active;
-      button.setAttribute('aria-pressed', String(selected));
-      const brushType = id === 'highlighter' ? 'highlight' : 'draw';
-      const props = editor.getShapeUtil(brushType).getDefaultProps();
-      const swatch = display({ id: 'shape:native-brush-swatch', type: brushType, props: { ...props, color: state[id].color || props.color } });
-      button.style.setProperty('--swatch', swatch.strokeColor || 'currentColor');
+    input.setAttribute('aria-label', preset().name + ' width');
+    shadow.querySelector('output').textContent = formatWidth(width);
+    for (const button of shadow.querySelectorAll('.pen')) {
+      const p = PRESETS.find(item => item.id === button.dataset.pen);
+      const selected = p.id === active;
+      button.setAttribute('aria-checked', String(selected));
+      button.tabIndex = selected ? 0 : -1;
+      button.style.setProperty('--swatch', sampleFor(p));
+      button.querySelector('.size').textContent = formatWidth(state[p.id].width);
     }
   }
   function detach() {
     if (disposeHandler) disposeHandler(); disposeHandler = null;
-    restoreSizes(); if (root) root.remove(); root = null; editor = null; lastTool = null; lastColor = null; rendered = '';
+    window.removeEventListener('pointerdown', onPointerDown, true);
+    window.removeEventListener('pointerup', onPointerUp, true);
+    window.removeEventListener('pointercancel', onPointerUp, true);
+    window.removeEventListener('click', onClick, true);
+    window.removeEventListener('keydown', onKeyDown, true);
+    window.removeEventListener('resize', onResize);
+    restoreSizes(); if (root) root.remove(); root = null; shadow = null; editor = null; lastTool = null; lastColor = null; rendered = '';
+    open = false; press = null; returnFocus = null;
   }
   function tick() {
     if (disposed) return;
@@ -246,6 +403,7 @@
           }
         }
         lastTool = tool; lastColor = null;
+        if (open) setOpen(false, false);
       }
       if (['draw', 'highlight'].includes(tool) && !readonly()) rememberColor();
       render();
