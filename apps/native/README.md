@@ -2,7 +2,7 @@
 
 Personal native apps for the hosted tldraw editor on macOS, iPhone, iPad, and Android.
 
-Choose **Draw** to start drawing. Tap the selected tool again, or use the small chevron above it, to open **Pens**. Choose a pen and drag **Width** to adjust it from 0.01 to 12 canvas pixels. Close the panel with **×**, Escape, or by drawing your next stroke. Each pen remembers its width and ink color. The hosted palette controls color and opacity.
+Choose **Draw** to start drawing. Tap the active pen again to open its controls above the bottom toolbar. Choose a pen, ink color, opacity and fill, or drag **Width** from 0.01 to 12 canvas pixels. Undo, Redo and available editing actions are in the same panel. Tap **×**, press Escape, or start your next stroke to close it. Each pen remembers its width and ink color. Switching to Select restores the board’s usual controls.
 
 ## Build
 
