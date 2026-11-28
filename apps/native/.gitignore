@@ -1,0 +1,49 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Xcode
+DerivedData/
+build/
+*.xcuserstate
+*.xccheckout
+xcuserdata/
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+timeline.xctimeline
+playground.xcworkspace
+
+# Android / Gradle
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+.externalNativeBuild/
+.cxx/
+*.iml
+.idea/
+
+# Secrets and signing material (never commit)
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+AuthKey_*.p8
+secrets.env
+.env
+
+# Swift Package Manager (ios/WrapperCore)
+.build/
+.swiftpm/
+
+# iOS local signing settings (team ID); see ios/Local.example.xcconfig
+ios/Local.xcconfig

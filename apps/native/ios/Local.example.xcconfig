@@ -1,0 +1,9 @@
+// Copy this file to ios/Local.xcconfig (git-ignored) and fill in what you need.
+// Drawshell.xcconfig includes it if it exists. Nothing in here is ever committed.
+
+// Your Apple team ID, from Xcode > Settings > Accounts (personal team or development team).
+// DEVELOPMENT_TEAM = ABCDE12345
+
+// Turn on Web Inspector for debugging only. Off again before you hand the device to anyone.
+// The same works for one build on the command line: xcodebuild ... DRAWSHELL_WEB_INSPECTOR=YES
+// DRAWSHELL_WEB_INSPECTOR = YES

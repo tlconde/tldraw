@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original Atelier Nib foreground glyph, optically centered inside the 66dp adaptive safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Maps the 128x128 reference artwork centered at (64,64) to (54,54) at 0.74 scale -->
+    <group
+        android:translateX="6.64"
+        android:translateY="6.64"
+        android:scaleX="0.74"
+        android:scaleY="0.74">
+        <!-- Flowing ink stroke -->
+        <path
+            android:pathData="M38.5,81.5 C31.5,91 47,98.5 68.5,95 C78.5,93.3 85.5,89.2 89.5,84.5"
+            android:strokeWidth="6.4"
+            android:strokeColor="@color/icon_ink"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:fillColor="#00000000" />
+        <!-- Geometric fountain pen nib with transparent slit and breather hole cutout -->
+        <group
+            android:translateX="61"
+            android:translateY="59.5"
+            android:rotation="225">
+            <path
+                android:fillColor="@color/icon_glyph"
+                android:fillType="evenOdd"
+                android:pathData="M-1.5,-28.5 L-16,6 L-11,22 L11,22 L16,6 L1.5,-28.5 L1.5,-6.2 A4.8,4.8 0 1,1 -1.5,-6.2 Z" />
+            <path
+                android:fillColor="@color/icon_collar"
+                android:pathData="M-8.5,25 L8.5,25 A3.5,3.5 0 0,1 12,28.5 A3.5,3.5 0 0,1 8.5,32 L-8.5,32 A3.5,3.5 0 0,1 -12,28.5 A3.5,3.5 0 0,1 -8.5,25 Z" />
+        </group>
+    </group>
+</vector>

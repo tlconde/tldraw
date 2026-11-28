@@ -1,0 +1,16 @@
+// Target settings for Drawshell that a local, git-ignored file may override.
+// Settings here sit below the project file, so they must NOT also be set at target level in
+// project.pbxproj, or the override below stops working.
+
+// No team ID is committed (SPEC.md section 10). Set yours in ios/Local.xcconfig
+// (copy ios/Local.example.xcconfig) or in Xcode's Signing & Capabilities tab.
+DEVELOPMENT_TEAM =
+
+// Web Inspector (SPEC.md section 9). NO by default. YES defines the Swift condition
+// DRAWSHELL_INSPECTABLE, which makes the web view inspectable from Safari on this Mac.
+DRAWSHELL_WEB_INSPECTOR = NO
+DRAWSHELL_INSPECT_CONDITION_YES = DRAWSHELL_INSPECTABLE
+DRAWSHELL_INSPECT_CONDITION_NO =
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(DRAWSHELL_INSPECT_CONDITION_$(DRAWSHELL_WEB_INSPECTOR))
+
+#include? "Local.xcconfig"

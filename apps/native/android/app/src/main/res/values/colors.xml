@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="icon_bg_start">#FFEC6742</color>
+    <color name="icon_bg_end">#FFBD371E</color>
+    <color name="icon_glyph">#FFFFFBF5</color>
+    <color name="icon_collar">#FFFED7AA</color>
+    <color name="icon_ink">#ADFFF7ED</color>
+</resources>

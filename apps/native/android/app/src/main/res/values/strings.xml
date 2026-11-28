@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">tldraw-home</string>
+    <string name="error_title">Could not load the page</string>
+    <string name="error_body">Check the connection and try again.</string>
+    <string name="error_retry">Retry</string>
+    <string name="unsafe_title">tldraw-home cannot start safely</string>
+    <string name="unsafe_body">Android System WebView does not support a safety feature this app needs, so nothing was loaded. Update Android System WebView, then open the app again.</string>
+    <string name="auth_notice">Still signed out? Use email sign-in inside the app.</string>
+    <string name="no_app_for_link">No app on this device can open that link.</string>
+    <string name="import_failed">Import failed. Choose a readable file of 100 MiB or less.</string>
+    <string name="no_file_picker">No file picker is available on this device.</string>
+    <string name="popup_unsupported">That action opens a new window, which this app cannot do.</string>
+    <string name="post_unsupported">That action is not supported in the app.</string>
+    <string name="page_not_allowed">That page cannot be shown in the app.</string>
+    <string name="export_too_large">Export not saved: the file is larger than 100 MB.</string>
+    <string name="export_failed">Export failed. Try again.</string>
+    <string name="export_saved">Export saved.</string>
+    <string name="export_busy">Another export is still in progress. Try again when it has finished.</string>
+    <string name="export_interrupted">That export was interrupted. Export the board again.</string>
+    <string name="download_failed">The download failed. Try again.</string>
+    <string name="download_blocked">This download was blocked.</string>
+    <string name="webview_missing_feature">Android System WebView is missing a feature this app needs: %1$s. Update Android System WebView.</string>
+</resources>
